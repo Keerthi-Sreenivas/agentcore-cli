@@ -361,18 +361,18 @@ agentcore add gateway-target \
 > `open-api-schema` requires `--outbound-auth` (`oauth` or `api-key`). `api-gateway` supports `api-key` or `none`.
 > `mcp-server` supports `oauth` or `none`.
 
-### add identity
+### add credential
 
 Add a credential to the project. Supports API key and OAuth credential types.
 
 ```bash
 # API key credential
-agentcore add identity \
+agentcore add credential \
   --name OpenAI \
   --api-key sk-...
 
 # OAuth credential
-agentcore add identity \
+agentcore add credential \
   --name MyOAuthProvider \
   --type oauth \
   --discovery-url https://idp.example.com/.well-known/openid-configuration \
@@ -437,30 +437,83 @@ agentcore add online-eval \
 | `--enable-on-create`         | Enable immediately after deploy               |
 | `--json`                     | JSON output                                   |
 
+### add policy-engine
+
+Add a Cedar policy engine to the project.
+
+```bash
+agentcore add policy-engine \
+  --name MyPolicyEngine \
+  --attach-to-gateways MyGateway \
+  --attach-mode ENFORCE
+```
+
+| Flag                               | Description                                 |
+| ---------------------------------- | ------------------------------------------- |
+| `--name <name>`                    | Policy engine name                          |
+| `--description <desc>`             | Policy engine description                   |
+| `--encryption-key-arn <arn>`       | KMS encryption key ARN                      |
+| `--attach-to-gateways <gateways>` | Comma-separated gateway names to attach to  |
+| `--attach-mode <mode>`             | Enforcement mode: `LOG_ONLY` or `ENFORCE`   |
+| `--json`                           | JSON output                                 |
+
+### add policy
+
+Add a Cedar policy to a policy engine.
+
+```bash
+agentcore add policy \
+  --name AllowRead \
+  --engine MyPolicyEngine \
+  --source ./policies/allow-read.cedar
+
+# Generate from natural language
+agentcore add policy \
+  --name BlockPII \
+  --engine MyPolicyEngine \
+  --generate "Block any response containing PII" \
+  --gateway MyGateway
+```
+
+| Flag                      | Description                                      |
+| ------------------------- | ------------------------------------------------ |
+| `--name <name>`           | Policy name                                      |
+| `--engine <engine>`       | Policy engine name                               |
+| `--description <desc>`    | Policy description                               |
+| `--source <path>`         | Path to a Cedar policy file                      |
+| `--statement <cedar>`     | Cedar policy statement                           |
+| `-g, --generate <prompt>` | Generate Cedar policy from natural language      |
+| `--gateway <name>`        | Deployed gateway name for policy generation      |
+| `--validation-mode <mode>`| `FAIL_ON_ANY_FINDINGS` or `IGNORE_ALL_FINDINGS`  |
+| `--json`                  | JSON output                                      |
+
 ### remove
 
 Remove resources from project.
 
 ```bash
-agentcore remove agent --name MyAgent --force
+agentcore remove agent --name MyAgent -y
 agentcore remove memory --name SharedMemory
-agentcore remove identity --name OpenAI
+agentcore remove credential --name OpenAI
 agentcore remove evaluator --name ResponseQuality
 agentcore remove online-eval --name QualityMonitor
 agentcore remove gateway --name MyGateway
 agentcore remove gateway-target --name WeatherTools
+agentcore remove policy-engine --name MyPolicyEngine
+agentcore remove policy --name AllowRead --engine MyPolicyEngine
 
 # Reset everything
-agentcore remove all --force
+agentcore remove all -y
 agentcore remove all --dry-run  # Preview
 ```
 
-| Flag            | Description               |
-| --------------- | ------------------------- |
-| `--name <name>` | Resource name             |
-| `--force`       | Skip confirmation         |
-| `--dry-run`     | Preview (remove all only) |
-| `--json`        | JSON output               |
+| Flag                  | Description                                |
+| --------------------- | ------------------------------------------ |
+| `--name <name>`       | Resource name                              |
+| `--engine <engine>`   | Policy engine name (`remove policy` only)  |
+| `-y, --yes`           | Skip confirmation                          |
+| `--dry-run`           | Preview (remove all only)                  |
+| `--json`              | JSON output                                |
 
 ---
 
@@ -689,6 +742,84 @@ agentcore logs evals --follow --json
 ---
 
 ## Utilities
+
+### fetch access
+
+Fetch access info (URL, token, auth guidance) for a deployed gateway or agent.
+
+```bash
+agentcore fetch access
+agentcore fetch access --name MyGateway
+agentcore fetch access --name MyAgent --type agent
+agentcore fetch access --name MyGateway --identity-name MyOAuth
+agentcore fetch access --json
+```
+
+| Flag                      | Description                                    |
+| ------------------------- | ---------------------------------------------- |
+| `--name <resource>`       | Gateway or agent name                          |
+| `--type <type>`           | Resource type: `gateway` (default) or `agent`  |
+| `--target <target>`       | Deployment target                              |
+| `--identity-name <name>`  | Identity credential name for token fetch       |
+| `--json`                  | JSON output                                    |
+
+### import
+
+Import resources from AWS or a Bedrock AgentCore Starter Toolkit project. [experimental]
+
+```bash
+# Import from starter toolkit YAML
+agentcore import --source .bedrock_agentcore.yaml
+agentcore import --source .bedrock_agentcore.yaml -y
+
+# Import individual resources from AWS
+agentcore import runtime --code ./my-agent --arn arn:aws:bedrock-agentcore:us-east-1:123456789012:runtime/abc123
+agentcore import memory --arn arn:aws:bedrock-agentcore:us-east-1:123456789012:memory/mem123
+agentcore import evaluator --arn arn:aws:bedrock-agentcore:us-east-1:123456789012:evaluator/eval123
+agentcore import online-eval --arn arn:aws:bedrock-agentcore:us-east-1:123456789012:online-eval-config/oec123
+```
+
+#### import (starter toolkit)
+
+| Flag                 | Description                                     |
+| -------------------- | ----------------------------------------------- |
+| `--source <path>`    | Path to `.bedrock_agentcore.yaml` config file   |
+| `--target <target>`  | Deployment target name                          |
+| `-y, --yes`          | Auto-confirm prompts                            |
+
+#### import runtime
+
+| Flag                   | Description                                        |
+| ---------------------- | -------------------------------------------------- |
+| `--arn <runtimeArn>`   | Runtime ARN to import                              |
+| `--code <path>`        | Path to directory containing the entrypoint file   |
+| `--entrypoint <file>`  | Entrypoint file (auto-detected from runtime)       |
+| `--name <name>`        | Local name for the imported runtime                |
+| `-y, --yes`            | Auto-confirm prompts                               |
+
+#### import memory
+
+| Flag               | Description                          |
+| ------------------ | ------------------------------------ |
+| `--arn <memoryArn>`| Memory ARN to import                 |
+| `--name <name>`    | Local name for the imported memory   |
+| `-y, --yes`        | Auto-confirm prompts                 |
+
+#### import evaluator
+
+| Flag                    | Description                             |
+| ----------------------- | --------------------------------------- |
+| `--arn <evaluatorArn>`  | Evaluator ARN to import                 |
+| `--name <name>`         | Local name for the imported evaluator   |
+| `-y, --yes`             | Auto-confirm prompts                    |
+
+#### import online-eval
+
+| Flag               | Description                              |
+| ------------------ | ---------------------------------------- |
+| `--arn <configArn>`| Online evaluation config ARN to import   |
+| `--name <name>`    | Local name for the imported config       |
+| `-y, --yes`        | Auto-confirm prompts                     |
 
 ### package
 
